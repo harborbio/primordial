@@ -16,7 +16,7 @@ Start with **Aftershock**. The folds stay anchored while individual grains wande
 
 [Study 01 — Emergence](https://harborbio.github.io/primordial/)
 
-An interactive study of scale and texture. When does a collection of points become a landscape?
+Dunefield gathers the grains into overlapping ridges around a recessed valley. Move **Landform** toward zero to dissolve that silhouette into a loose field. **Golden drift** preserves the original view. Older saved presets start with Landform at zero.
 
 ## Controls
 
