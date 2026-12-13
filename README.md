@@ -2,7 +2,7 @@
 
 [Study 02 — Tremor](https://harborbio.github.io/primordial/?study=tremor)
 
-Start with **Aftershock**. Vibration controls the fast shiver of the grains. Slip sends short, staggered jolts through neighboring bands, followed by a decaying oscillation. Lower Slip to isolate the vibration, or try Fracture for stronger shifts. Both controls at zero recover the smooth motion of Study 01 with the same field settings. Each study keeps its own presets.
+Start with **Aftershock**. The folds stay anchored while individual grains wander, dart away and return on independent paths. **Energy** controls the extent of continuous motion. **Bursts** controls how far grains break away. Try **Fracture** for longer excursions or **Static** for restless grains without bursts. Set both to zero to inspect the underlying shape. Each study keeps its own presets.
 
 [Study 01 — Emergence](https://harborbio.github.io/primordial/)
 

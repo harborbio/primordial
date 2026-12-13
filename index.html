@@ -158,6 +158,7 @@ void main(){
 // share the same displacement, so the cloud stays coherent during orbit.
 const particles=program(`
 uniform float vibration,slip;
+uniform bool anchored;
 uniform float seed,phase,cohesion,turbulence,scale,focus,yaw,pitch,zoom,pixel;
 uniform vec2 size;
 out vec3 tint;
@@ -170,7 +171,7 @@ void main(){
  uint h=mixbits(uint(gl_VertexID)+uint(seed)*747796405u);
  float x=(rnd(h)-.5)*5., z=(rnd(h)-.5)*3.5;
  float layer=rnd(h), spread=rnd(h)-.5, grain=rnd(h), hue=rnd(h);
- float t=phase+mod(seed,97.)*.32;
+ float t=(anchored ? 0. : phase)+mod(seed,97.)*.32;
  vec2 p=vec2(x,z)*scale;
  float a=p.x+0.18*sin(3.1*p.y+t)+.08*cos(5.*p.x+2.*p.y-t);
  float b=p.y+.14*cos(2.8*p.x-t)+.09*sin(4.*p.y+t);
@@ -180,24 +181,26 @@ void main(){
  float halo=layer<.10?1.65:layer<.32?.42:.038;
  float y=height+detail*turbulence+spread*(halo+1.45*(1.-cohesion)*(1.-cohesion));
  if(layer<.022)y=spread*3.;
- // Tremor: narrow bands slip together, then ring down. Stagger the
- // arrival across the field so the camera and the overall light stay steady.
- if(slip>0. || vibration>0.){
-  float cycle=phase/6.28318530718;
-  float band=floor(8.*(z+.27*x+.06*sin(x*5.)));
-  float offset=sin(band*21.31+mod(seed,17.));
-  float delay=.16*x+.07*z+.032*offset;
-  // Integer counts of pulses keep all motion periodic over the minute.
-  float age=fract(27.*cycle-delay)*2.22222;
-  float echo=fract(41.*cycle+.31*x-.11*z+.2)*1.46341;
-  float strike=(1.-exp(-68.*age))*exp(-4.6*age);
-  float after=(1.-exp(-48.*echo))*exp(-7.*echo);
-  float wave=strike*sin(43.*age)+.55*after*sin(56.*echo);
-  float jitter=sin(phase*473.+band*1.7+4.*x)+.52*sin(phase*689.+grain*6.28);
-  float buzz=vibration*(.006+.015*strike+.012*after);
-  y+=buzz*jitter+slip*(.125*wave+.068*offset*strike);
-  x+=slip*(.18*offset*strike-.09*after)+buzz*.5*cos(phase*389.+5.*z);
-  z+=slip*.068*wave;
+ // Keep the sheet fixed in Tremor. Each grain gets its own bounded
+ // path, with integer cycle counts for a seamless minute-long loop.
+ if(anchored){
+  vec3 start=6.2831853*vec3(rnd(h),rnd(h),rnd(h));
+  vec3 rate=floor(vec3(rnd(h),rnd(h),rnd(h))*111.)+34.;
+  float range=rnd(h);
+  float mobility=.35+1.2*range*range+(layer<.32?.85:0.);
+  // A slower wandering path with fast, independently phased turns.
+  vec3 wander=sin(start+phase*rate);
+  vec3 turn=sin(start.zxy+phase*(rate.yzx+99.)+1.4*wander.yzx);
+  vec3 motion=vibration*.007*mobility*(wander+.36*turn);
+  // Short excursions occur on independent clocks. A smooth envelope
+  // lets a grain accelerate away and return without teleporting.
+  float clock=phase*(9.+floor(51.*rnd(h)))+start.y;
+  float pulse=max(0.,cos(clock));
+  vec3 direction=sin(start.yzx+phase*(floor(rate*.13)+1.));
+  motion+=slip*.046*mobility*pulse*pulse*pulse*pulse*direction;
+  x+=motion.x;
+  y+=motion.y;
+  z+=motion.z;
  }
  float u=cos(yaw)*x-sin(yaw)*z;
  float d=sin(yaw)*x+cos(yaw)*z;
@@ -255,7 +258,7 @@ const sliders=[
  ['scale','Field scale',.3,2.5,.01],
  ['focus','Focus depth',-1.5,1.5,.01]
 ];
-if(tremor)sliders.unshift(['vibration','Vibration',0,2,.01],['slip','Slip',0,2,.01]);
+if(tremor)sliders.unshift(['vibration','Energy',0,2,.01],['slip','Bursts',0,2,.01]);
 function fill(input){
  input.style.setProperty('--v',100*(input.value-input.min)/(input.max-input.min)+'%');
 }
@@ -363,7 +366,8 @@ function draw(){
  const u=uniforms.get(particles);
  gl.uniform2f(u.size,w,h);
  gl.uniform1f(u.pixel,h/800);
- gl.uniform1f(u.phase,state.time*Math.PI/30);
+ gl.uniform1i(u.anchored,tremor?1:0);
+ gl.uniform1f(u.phase,(state.time%60)*Math.PI/30);
  for(const name in state)if(u[name])gl.uniform1f(u[name],state[name]);
  gl.drawArrays(gl.POINTS,0,state.count);
  dirty=false;
