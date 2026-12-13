@@ -58,6 +58,11 @@ footer .icon,#zoom{border:0;background:none}
 @media(max-width:800px){.hint,.caption,.clock{display:none}.brand{font-size:19px}.group{gap:5px}aside{top:auto;bottom:82px;transform:none;width:min(310px,calc(100% - 40px));max-height:calc(100dvh - 168px)}header{top:20px}footer{bottom:20px}#toggle,#export{padding:0;width:38px}#mark{width:30px;height:30px}.brand{white-space:nowrap}.title{bottom:18%}body.editing .title{display:none}}
 @media(max-height:550px){header{top:10px}footer{bottom:10px}aside{top:60px;bottom:auto;transform:none;max-height:calc(100dvh - 120px)}h1{font-size:44px}.title{bottom:22%}}
 @media(max-width:350px){:root{--pad:10px}.brand{font-size:16px}#mark{width:24px}footer{gap:2px}}
+.study-nav{display:flex;align-items:center;gap:14px}
+.study-nav a{pointer-events:auto;display:flex;gap:9px;align-items:center;background:#04100eaa;border:1px solid var(--line);border-radius:22px;padding:8px 14px;color:var(--ink);font-size:13px;text-decoration:none}
+.study-nav a:hover{background:#293430}
+.study-nav a:focus-visible{outline:2px solid var(--gold)}
+@media(max-height:800px){aside{padding:16px}hr{margin:12px 0}#controls label{margin-top:10px}}
 </style>
 <canvas aria-label="Emergence particle field. Drag to orbit and scroll to zoom." id="field"></canvas>
 <div class="shade chrome"></div>
@@ -69,7 +74,10 @@ footer .icon,#zoom{border:0;background:none}
   <button id="export" class="primary" aria-label="Export PNG" title="Export PNG at 3840 pixels on the long side"><span class="caption">Export PNG</span></button>
  </div>
 </header>
-<div class="title chrome"><small>Study 01</small><h1>Emergence</h1></div>
+<div class="title chrome"><nav class="study-nav" aria-label="Studies">
+ <small id="number">Study 01</small>
+ <a id="other" href="?study=tremor">Tremor <span aria-hidden="true">→</span></a>
+</nav><h1 id="title">Emergence</h1></div>
 <aside id="panel" class="chrome" aria-label="Field controls">
  <div class="row"><h2>Particle field</h2><button id="reset" title="Reset to selected preset">Reset</button></div>
  <hr>
@@ -107,6 +115,15 @@ function notice(text,sticky=false){
  if(!sticky) timer=setTimeout(()=>$('message').textContent='',2700);
 }
 const canvas=$('field');
+const tremor=new URLSearchParams(location.search).get('study')==='tremor';
+if(tremor){
+ document.title='Tremor — Primordial Lab';
+ $('title').textContent='Tremor';
+ $('number').textContent='Study 02';
+ $('other').href='?study=emergence';
+ $('other').textContent='← Emergence';
+ canvas.setAttribute('aria-label','Tremor particle field. Drag to orbit and scroll to zoom.');
+}
 const gl=canvas.getContext('webgl2',{alpha:false,antialias:false});
 if(!gl){notice('Enable WebGL 2 to run Emergence.',true);throw Error('WebGL 2 unavailable')}
 canvas.onwebglcontextlost=e=>{e.preventDefault();notice('Graphics interrupted. Waiting for recovery…',true)};
@@ -140,6 +157,7 @@ void main(){
 // Each vertex ID is a persistent grain. A folded sheet and its loose halo
 // share the same displacement, so the cloud stays coherent during orbit.
 const particles=program(`
+uniform float vibration,slip;
 uniform float seed,phase,cohesion,turbulence,scale,focus,yaw,pitch,zoom,pixel;
 uniform vec2 size;
 out vec3 tint;
@@ -162,6 +180,25 @@ void main(){
  float halo=layer<.10?1.65:layer<.32?.42:.038;
  float y=height+detail*turbulence+spread*(halo+1.45*(1.-cohesion)*(1.-cohesion));
  if(layer<.022)y=spread*3.;
+ // Tremor: narrow bands slip together, then ring down. Stagger the
+ // arrival across the field so the camera and the overall light stay steady.
+ if(slip>0. || vibration>0.){
+  float cycle=phase/6.28318530718;
+  float band=floor(8.*(z+.27*x+.06*sin(x*5.)));
+  float offset=sin(band*21.31+mod(seed,17.));
+  float delay=.16*x+.07*z+.032*offset;
+  // Integer counts of pulses keep all motion periodic over the minute.
+  float age=fract(27.*cycle-delay)*2.22222;
+  float echo=fract(41.*cycle+.31*x-.11*z+.2)*1.46341;
+  float strike=(1.-exp(-68.*age))*exp(-4.6*age);
+  float after=(1.-exp(-48.*echo))*exp(-7.*echo);
+  float wave=strike*sin(43.*age)+.55*after*sin(56.*echo);
+  float jitter=sin(phase*473.+band*1.7+4.*x)+.52*sin(phase*689.+grain*6.28);
+  float buzz=vibration*(.006+.015*strike+.012*after);
+  y+=buzz*jitter+slip*(.125*wave+.068*offset*strike);
+  x+=slip*(.18*offset*strike-.09*after)+buzz*.5*cos(phase*389.+5.*z);
+  z+=slip*.068*wave;
+ }
  float u=cos(yaw)*x-sin(yaw)*z;
  float d=sin(yaw)*x+cos(yaw)*z;
  float v=y*cos(pitch)-d*sin(pitch);
@@ -188,18 +225,24 @@ void main(){
 }`);
 const home={yaw:0,pitch:.32,zoom:1};
 const initial={...home,seed:2841,time:0,cohesion:.86,turbulence:1.1,scale:1.12,focus:.35,count:480000};
-const presets=[
+const impact={...initial,vibration:.82,slip:.86,cohesion:.94,turbulence:1.22};
+const presets=tremor?[
+ ['Aftershock',impact],
+ ['Low rumble',{...impact,seed:865,vibration:.4,slip:.32,scale:.78}],
+ ['Fracture',{...impact,seed:491,vibration:1.18,slip:1.65,pitch:.19,zoom:1.16}],
+ ['Static',{...impact,seed:140,vibration:1.6,slip:0,focus:.6,scale:1.54}]
+]:[
  ['Golden drift',initial],
  ['Suspension',{...initial,seed:95,cohesion:.26,scale:.68,zoom:1.65,pitch:.07}],
  ['Fault lines',{...initial,seed:817,scale:1.74,turbulence:1.85,cohesion:.98,yaw:.9,pitch:.53}],
  ['Still tide',{...initial,seed:124,scale:.69,cohesion:1,turbulence:.3,pitch:.16,zoom:1.28}]
 ];
-const key='primordial.emergence.v1';
+const key=tremor?'primordial.tremor.v1':'primordial.emergence.v1';
 const defaults=presets.length;
 try{
  const saved=JSON.parse(localStorage.getItem(key)||'[]');
  for(const [name,item] of saved){
-  if(typeof name==='string'&&Object.keys(initial).every(k=>Number.isFinite(item[k]))) presets.push([name,item]);
+  if(typeof name==='string'&&Object.keys(presets[0][1]).every(k=>Number.isFinite(item[k]))) presets.push([name,item]);
  }
 }catch{notice('Local presets unavailable')}
 const select=$('presets');
@@ -212,6 +255,7 @@ const sliders=[
  ['scale','Field scale',.3,2.5,.01],
  ['focus','Focus depth',-1.5,1.5,.01]
 ];
+if(tremor)sliders.unshift(['vibration','Vibration',0,2,.01],['slip','Slip',0,2,.01]);
 function fill(input){
  input.style.setProperty('--v',100*(input.value-input.min)/(input.max-input.min)+'%');
 }
@@ -336,7 +380,7 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 $('export').onclick=()=>{
- const filename='emergence-'+state.seed+'-'+state.time.toFixed(2)+'.png';
+ const filename=(tremor?'tremor-':'emergence-')+state.seed+'-'+state.time.toFixed(2)+'.png';
  try{
   resize(3840/Math.max(innerWidth,innerHeight));draw();
   canvas.toBlob(blob=>{

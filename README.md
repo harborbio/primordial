@@ -1,8 +1,14 @@
 # Primordial Lab
 
-[Open Emergence](https://harborbio.github.io/primordial/)
+[Study 02 — Tremor](https://harborbio.github.io/primordial/?study=tremor)
+
+Start with **Aftershock**. Vibration controls the fast shiver of the grains. Slip sends short, staggered jolts through neighboring bands, followed by a decaying oscillation. Lower Slip to isolate the vibration, or try Fracture for stronger shifts. Both controls at zero recover the smooth motion of Study 01 with the same field settings. Each study keeps its own presets.
+
+[Study 01 — Emergence](https://harborbio.github.io/primordial/)
 
 An interactive study of scale and texture. When does a collection of points become a landscape?
+
+## Controls
 
 Pause the loop and sweep **Cohesion** from loose to tight. The same grains gather into folds. Change **Field scale** to alter the spacing between folds, then drag to orbit and scroll or use the zoom buttons to inspect a ridge. Click the zoom percentage to recenter. Dragging the timeline pauses the loop.
 
