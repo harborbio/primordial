@@ -55,8 +55,9 @@ footer .icon,#zoom{border:0;background:none}
 #message:empty,[hidden],body.clean .chrome{display:none}
 #restore{position:fixed;right:20px;bottom:20px;opacity:.5}
 #restore:hover{opacity:1}
-@media(max-width:800px){.hint,.caption,.clock{display:none}.brand{font-size:19px}.group{gap:5px}aside{top:auto;bottom:82px;transform:none;width:min(310px,calc(100% - 40px));max-height:calc(100dvh - 168px)}header{top:20px}footer{bottom:20px}#export{padding:0;width:38px}.title{bottom:18%}body.editing .title{display:none}}
+@media(max-width:800px){.hint,.caption,.clock{display:none}.brand{font-size:19px}.group{gap:5px}aside{top:auto;bottom:82px;transform:none;width:min(310px,calc(100% - 40px));max-height:calc(100dvh - 168px)}header{top:20px}footer{bottom:20px}#toggle,#export{padding:0;width:38px}#mark{width:30px;height:30px}.brand{white-space:nowrap}.title{bottom:18%}body.editing .title{display:none}}
 @media(max-height:550px){header{top:10px}footer{bottom:10px}aside{top:60px;bottom:auto;transform:none;max-height:calc(100dvh - 120px)}h1{font-size:44px}.title{bottom:22%}}
+@media(max-width:350px){:root{--pad:10px}.brand{font-size:16px}#mark{width:24px}footer{gap:2px}}
 </style>
 <canvas aria-label="Emergence particle field. Drag to orbit and scroll to zoom." id="field"></canvas>
 <div class="shade chrome"></div>
@@ -64,7 +65,7 @@ footer .icon,#zoom{border:0;background:none}
  <div class="brand group"><svg id="mark" viewBox="0 0 40 40" aria-hidden="true"></svg>Primordial Lab</div>
  <div class="group">
   <button id="hide" class="icon" title="Hide interface (H)" aria-label="Hide interface"></button>
-  <button id="toggle" aria-controls="panel">Controls</button>
+  <button id="toggle" aria-controls="panel" aria-label="Controls" title="Controls"><span class="caption">Controls</span></button>
   <button id="export" class="primary" aria-label="Export PNG" title="Export PNG at 3840 pixels on the long side"><span class="caption">Export PNG</span></button>
  </div>
 </header>
@@ -329,7 +330,7 @@ function frame(now){
  last=now;
  if(playing||dirty){
   draw();$('time').value=state.time;fill($('time'));
-  $('clock').textContent='00:'+String(Math.floor(state.time)).padStart(2,'0');
+  $('clock').textContent=state.time===60?'01:00':'00:'+String(Math.floor(state.time)).padStart(2,'0');
  }
  requestAnimationFrame(frame);
 }
