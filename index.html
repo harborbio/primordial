@@ -59,9 +59,17 @@ footer .icon,#zoom{border:0;background:none}
 @media(max-height:550px){header{top:10px}footer{bottom:10px}aside{top:60px;bottom:auto;transform:none;max-height:calc(100dvh - 120px)}h1{font-size:44px}.title{bottom:22%}}
 @media(max-width:350px){:root{--pad:10px}.brand{font-size:16px}#mark{width:24px}footer{gap:2px}}
 .study-nav{display:flex;align-items:center;gap:14px}
-.study-nav a{pointer-events:auto;display:flex;gap:9px;align-items:center;background:#04100eaa;border:1px solid var(--line);border-radius:22px;padding:8px 14px;color:var(--ink);font-size:13px;text-decoration:none}
-.study-nav a:hover{background:#293430}
-.study-nav a:focus-visible{outline:2px solid var(--gold)}
+#study{pointer-events:auto;width:auto;border-radius:22px;padding:0 12px;height:34px;background:#071715dc}
+.paper{background:#f6efe2}
+.paper .shade{background:linear-gradient(#30241766,transparent 16%,transparent 82%,#1b181266)}
+.paper .title{color:#232135;text-shadow:0 0 16px #f4ecdd}
+.paper .title small{color:#492814}
+.paper header,.paper footer{color:#201f2b;text-shadow:0 1px 4px #fffb}
+.paper header button,.paper footer button{background:#fff9;border-color:#28233255}
+.paper #play{border-color:#28233288}
+.paper footer small,.paper .clock{color:#181522}
+.paper #time{--gold:#352e40;background-color:#746f6650}
+.paper #study{color:#fff}
 @media(max-height:800px){aside{padding:16px}hr{margin:12px 0}#controls label{margin-top:10px}}
 </style>
 <canvas aria-label="Emergence particle field. Drag to orbit and scroll to zoom." id="field"></canvas>
@@ -76,7 +84,10 @@ footer .icon,#zoom{border:0;background:none}
 </header>
 <div class="title chrome"><nav class="study-nav" aria-label="Studies">
  <small id="number">Study 01</small>
- <a id="other" href="?study=tremor">Tremor <span aria-hidden="true">→</span></a>
+ <select id="study" aria-label="Choose study">
+  <option value="emergence">Emergence</option><option value="tremor">Tremor</option>
+  <option value="horizon">Horizon</option><option value="filament">Filament</option>
+ </select>
 </nav><h1 id="title">Emergence</h1></div>
 <aside id="panel" class="chrome" aria-label="Field controls">
  <div class="row"><h2>Particle field</h2><button id="reset" title="Reset to selected preset">Reset</button></div>
@@ -115,15 +126,21 @@ function notice(text,sticky=false){
  if(!sticky) timer=setTimeout(()=>$('message').textContent='',2700);
 }
 const canvas=$('field');
-const tremor=new URLSearchParams(location.search).get('study')==='tremor';
-if(tremor){
- document.title='Tremor — Primordial Lab';
- $('title').textContent='Tremor';
- $('number').textContent='Study 02';
- $('other').href='?study=emergence';
- $('other').textContent='← Emergence';
- canvas.setAttribute('aria-label','Tremor particle field. Drag to orbit and scroll to zoom.');
-}
+const chooser=$('study');
+chooser.value=new URLSearchParams(location.search).get('study')||'emergence';
+if(chooser.selectedIndex<0)chooser.selectedIndex=0;
+const study=chooser.value;
+const title=chooser.selectedOptions[0].textContent;
+const tremor=study==='tremor', horizon=study==='horizon', filament=study==='filament';
+chooser.onchange=()=>location.search='?study='+chooser.value;
+window.onpageshow=()=>{chooser.value=study};
+document.title=title+' — Primordial Lab';
+$('title').textContent=title;
+$('number').textContent='Study 0'+(chooser.selectedIndex+1);
+document.body.classList.toggle('paper',filament);
+if(horizon||filament)document.querySelector('h2').textContent=horizon?'Surface':'Fiber bundle';
+canvas.setAttribute('aria-label',title+'. Drag to explore and scroll to zoom.');
+if(horizon)document.querySelector('.hint').textContent='Drag to explore / Scroll to zoom';
 const gl=canvas.getContext('webgl2',{alpha:false,antialias:false});
 if(!gl){notice('Enable WebGL 2 to run Emergence.',true);throw Error('WebGL 2 unavailable')}
 canvas.onwebglcontextlost=e=>{e.preventDefault();notice('Graphics interrupted. Waiting for recovery…',true)};
@@ -141,22 +158,141 @@ function program(vertex,fragment){
  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
  return p;
 }
-const backdrop=program(`
+// Horizon — sample a sphere in surface coordinates. Cellular ridges at
+// three scales stay attached to the same patch when the viewer moves.
+const screenVertex=`
 void main(){
  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
  gl_Position=vec4(p*2.-1.,0,1);
+}`;
+function horizonProgram(){
+ return program(screenVertex,`
+uniform vec2 size;
+uniform float phase,seed,yaw,pitch,zoom,pores,relief,glow,drift;
+out vec4 color;
+vec2 hash(vec2 p){
+ vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
+ q+=dot(q,q.yzx+33.33);
+ return fract((q.xx+q.yz)*q.zy);
+}
+vec2 cell(vec2 p){
+ vec2 id=floor(p), f=fract(p);
+ vec2 nearest=vec2(5.), normal=vec2(0.);
+ for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+  vec2 b=vec2(i,j);
+  vec2 d=b+.08+.84*hash(id+b)-f;
+  float r=dot(d,d);
+  if(r<nearest.x)normal=d;
+  nearest=vec2(min(nearest.x,r),min(nearest.y,max(nearest.x,r)));
+ }
+ vec2 dist=sqrt(nearest);
+ float lip=exp(-5.*(dist.y-dist.x));
+ float shade=dot(normal,vec2(-.42,.9));
+ return vec2(lip-.62*exp(-6.*nearest.x),shade*(1.-lip));
+}
+void main(){
+ vec2 uv=(gl_FragCoord.xy-.5*size)/size.y;
+ vec2 q=mat2(.911,-.412,.412,.911)*uv/zoom;
+ float time=phase;
+ float r=2.95;
+ vec2 radial=vec2(q.x-.24,q.y+r-.13);
+ float edge=r-length(radial);
+ float arc=atan(radial.x,radial.y)*r;
+ float longitude=arc+yaw+.055*drift*sin(time);
+ float k=longitude*pores+mod(seed,89.);
+ float ridge=.003*sin(k*6.+sin(k*9.))+.0016*sin(k*22.)+.001*sin(k*48.);
+ float silhouette=edge+ridge*relief;
+ float depth=sqrt(max(0.,edge*(2.*r-edge)))+.012*sin(arc*13.);
+ vec2 p=vec2(longitude,depth*.48+pitch-.32)*pores+mod(seed,137.);
+ p+=.19*sin(p.yx*1.54)+.08*cos(p*3.2);
+ float footprint=length(fwidth(p));
+ vec2 rock=cell(p)+.52*cell(p*3.7)*(1.-smoothstep(.09,.39,footprint))
+   +.26*cell(p*11.)*(1.-smoothstep(.03,.18,footprint));
+ float grain=hash(gl_FragCoord.xy).x-.5;
+ float slope=rock.y;
+ float light=clamp(.42+relief*(.36*rock.x+1.25*slope),.015,1.45);
+ float sun=.76+.24*cos(2.7*arc-.6+drift*sin(time));
+ float rim=glow*exp(-abs(silhouette)*57.);
+ float falloff=exp(-max(0.,edge)*4.9);
+ vec3 ember=vec3(1.,.77,.54);
+ vec3 sky=vec3(.045,.036,.031)+ember*(.16*rim+.034*exp(-abs(edge)*7.))*sun;
+ vec3 surface=vec3(.062,.046,.041)+
+  mix(vec3(.66,.57,.49),ember,falloff)*sun*(light*falloff+.69*rim*(.29+light));
+ float aa=1.25/(size.y*zoom);
+ color=vec4(mix(sky,surface,smoothstep(-aa,aa,silhouette))+grain*.037,1.);
+}`);
+}
+// Filament — each ribbon is a strip of 192 segments. Collapsed end
+// vertices separate adjacent strips in a single draw call.
+const strands=192;
+const stripSize=2*(strands+1)+2;
+function filamentProgram(){
+ return program(`
+uniform float phase,seed,yaw,pitch,zoom,tension,spread,focus,breath;
+uniform vec2 size;
+out vec3 ink;
+out float side,opacity;
+float hash(float x){return fract(sin(x)*43758.5453);}
+void main(){
+ int id=gl_VertexID/${stripSize}, index=gl_VertexID%${stripSize};
+ int node=clamp(index-1,0,${stripSize-3});
+ float u=float(node/2)/${strands}.;
+ side=float(node%2)*2.-1.;
+ float n=float(id)+seed*1.7;
+ float group=float(id%11)+mod(seed,29.);
+ float lane=hash(group+7.)-.5;
+ float thread=hash(n+3.)-.5;
+ float t=6.2831853*hash(n+9.);
+ float s=6.2831853*hash(group+2.);
+ float x=3.8*(u-.5);
+ float knot=x+.47+.19*lane+.12*thread;
+ float fan=.15+.85*(1.-exp(-3.2*knot*knot));
+ float pulse=breath*sin(phase*2.+s+2.3*x);
+ float envelope=.68+.32*sin(3.8*x+s+.5*pulse);
+ float z=fan*(.57*cos(s+x*2.)+.32*thread+.08*pulse);
+ float y=.18+.16*sin(2.4*x+1.4)+
+   spread*fan*(lane*1.35+.23*sin(x*4.+s+.39*pulse)+thread*envelope*.4);
+ y+=.033*pulse*fan;
+ // Fine curls are spatially fixed on the fiber as the bundle flexes.
+ y+=tension*(.039*sin(9.*x+t+.45*pulse)+.012*sin(20.*x+3.*t)+
+    .005*sin(49.*x+1.7*t)+.0024*sin(101.*x+t))* (.21+fan);
+ float angle=pitch-.32;
+ float v=y*cos(angle)-z*sin(angle);
+ float depth=z*cos(angle)+y*sin(angle);
+ float horizontal=x*cos(yaw)-depth*sin(yaw);
+ depth=x*sin(yaw)+depth*cos(yaw);
+ float blur=smoothstep(.14,.9,abs(depth-focus));
+ float width=(.42+1.55*pow(hash(n+1.),5.)+4.*blur)*size.y/900.;
+ width=max(.76,width*sqrt(zoom));
+ float offset=side*width;
+ // Duplicate strip endpoints to avoid connecting separate fibers.
+ vec2 pos=vec2(horizontal*size.y/size.x,v)*zoom;
+ pos.y+=offset*2./size.y;
+ gl_Position=vec4(pos,0,1);
+ float rust=1.-smoothstep(-.76,-.15,x+.18*sin(t));
+ ink=mix(vec3(.047,.105,.25),vec3(.51,.17,.054),rust);
+ opacity=(.068+.32*pow(hash(n+1.),4.))*(1.-.88*blur)*min(1.,size.y/730.);
+ if(index==0||index==${stripSize-1})opacity=0.;
 }`,`
+in vec3 ink;
+in float side,opacity;
+out vec4 color;
+void main(){color=vec4(ink,opacity*(1.-abs(side)));}`);
+}
+const backdrop=horizon?horizonProgram():program(screenVertex,`
+uniform bool paper;
 uniform vec2 size;
 out vec4 color;
 void main(){
  vec2 uv=gl_FragCoord.xy/size;
  float g=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
  float light=exp(-3.6*dot(uv-.52,uv-.52));
+ if(paper){color=vec4(vec3(.955,.925,.867)+.027*light+(g-.5)*.053,1);return;}
  color=vec4(vec3(.012,.047,.053)+vec3(.021,.093,.086)*light+(g-.5)*.032,1);
 }`);
 // Each vertex ID is a persistent grain. A folded sheet and its loose halo
 // share the same displacement, so the cloud stays coherent during orbit.
-const particles=program(`
+const particles=horizon?null:filament?filamentProgram():program(`
 uniform float vibration,slip;
 uniform bool anchored;
 uniform float seed,phase,cohesion,turbulence,scale,focus,yaw,pitch,zoom,pixel;
@@ -229,7 +365,19 @@ void main(){
 const home={yaw:0,pitch:.32,zoom:1};
 const initial={...home,seed:2841,time:0,cohesion:.86,turbulence:1.1,scale:1.12,focus:.35,count:480000};
 const impact={...initial,vibration:.82,slip:.86,cohesion:.94,turbulence:1.22};
-const presets=tremor?[
+const rim={...home,seed:831,time:0,pores:17,relief:.85,glow:.93,drift:.55};
+const fiber={...home,seed:53,time:0,count:760,tension:.85,spread:1.1,focus:.1,breath:.85};
+const presets=horizon?[
+ ['Penumbra',rim],
+ ['Porous',{...rim,seed:719,zoom:2.2,pores:11,relief:1.25,glow:.55}],
+ ['Eclipse',{...rim,seed:747,glow:1.65,relief:.27,pores:24,zoom:.8}],
+ ['Ash',{...rim,seed:205,glow:.42,pores:35,relief:1.3,drift:.2}]
+]:filament?[
+ ['Gossamer',fiber],
+ ['Plexus',{...fiber,seed:230,count:1250,tension:1.25,spread:.85}],
+ ['Silk',{...fiber,seed:441,count:460,tension:.18,spread:1.43,focus:-.3}],
+ ['Crossing',{...fiber,seed:119,yaw:.4,pitch:.78,zoom:1.42,spread:1.55}]
+]:tremor?[
  ['Aftershock',impact],
  ['Low rumble',{...impact,seed:865,vibration:.4,slip:.32,scale:.78}],
  ['Fracture',{...impact,seed:491,vibration:1.18,slip:1.65,pitch:.19,zoom:1.16}],
@@ -240,7 +388,7 @@ const presets=tremor?[
  ['Fault lines',{...initial,seed:817,scale:1.74,turbulence:1.85,cohesion:.98,yaw:.9,pitch:.53}],
  ['Still tide',{...initial,seed:124,scale:.69,cohesion:1,turbulence:.3,pitch:.16,zoom:1.28}]
 ];
-const key=tremor?'primordial.tremor.v1':'primordial.emergence.v1';
+const key='primordial.'+study+'.v1';
 const defaults=presets.length;
 try{
  const saved=JSON.parse(localStorage.getItem(key)||'[]');
@@ -251,7 +399,13 @@ try{
 const select=$('presets');
 presets.forEach(([name],i)=>select.add(new Option(name,i)));
 let state, playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,dirty=true;
-const sliders=[
+const sliders=horizon?[
+ ['pores','Pore frequency',5,45,1],['relief','Relief',0,1.6,.01],
+ ['glow','Rim light',0,2,.01],['drift','Drift',0,1.5,.01]
+]:filament?[
+ ['count','Strands',50,1800,10],['tension','Curl',0,2,.01],
+ ['spread','Spread',.2,1.8,.01],['focus','Focus depth',-1,1,.01],['breath','Sway',0,2,.01]
+]:[
  ['count','Particles',20000,1200000,10000],
  ['cohesion','Cohesion',0,1,.01],
  ['turbulence','Turbulence',0,2,.01],
@@ -333,6 +487,7 @@ canvas.onpointerdown=e=>{
 canvas.onpointermove=e=>{
  if(!canvas.hasPointerCapture(e.pointerId)||!drag)return;
  state.yaw=drag[2]+(e.clientX-drag[0])*.005;
+ if(filament)state.yaw=Math.max(-.95,Math.min(.95,state.yaw));
  state.pitch=Math.min(1.4,Math.max(-1.4,drag[3]+(e.clientY-drag[1])*.005));dirty=true;
 };
 canvas.onlostpointercapture=()=>drag=null;
@@ -347,29 +502,39 @@ function resize(ratio=Math.min(devicePixelRatio,2,2200/Math.max(innerWidth,inner
 }
 window.onresize=()=>resize();resize();
 const uniforms=new Map();
-for(const p of [particles,backdrop]){
+for(const p of [particles,backdrop].filter(Boolean)){
  const locations={};
  for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){
   const {name}=gl.getActiveUniform(p,i);locations[name]=gl.getUniformLocation(p,name);
  }
  uniforms.set(p,locations);
 }
-function draw(){
- const {width:w,height:h}=canvas;
- gl.viewport(0,0,w,h);
- gl.disable(gl.BLEND);
- gl.useProgram(backdrop);
- gl.uniform2f(uniforms.get(backdrop).size,w,h);
- gl.drawArrays(gl.TRIANGLES,0,3);
- gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
- gl.useProgram(particles);
- const u=uniforms.get(particles);
- gl.uniform2f(u.size,w,h);
- gl.uniform1f(u.pixel,h/800);
- gl.uniform1i(u.anchored,tremor?1:0);
- gl.uniform1f(u.phase,(state.time%60)*Math.PI/30);
+function bind(p){
+ gl.useProgram(p);
+ const u=uniforms.get(p);
+ gl.uniform2f(u.size,canvas.width,canvas.height);
+ if(u.pixel)gl.uniform1f(u.pixel,canvas.height/800);
+ if(u.paper)gl.uniform1i(u.paper,filament?1:0);
+ if(u.anchored)gl.uniform1i(u.anchored,tremor?1:0);
+ if(u.phase)gl.uniform1f(u.phase,(state.time%60)*Math.PI/30);
  for(const name in state)if(u[name])gl.uniform1f(u[name],state[name]);
- gl.drawArrays(gl.POINTS,0,state.count);
+}
+function draw(){
+ gl.viewport(0,0,canvas.width,canvas.height);
+ gl.disable(gl.BLEND);
+ bind(backdrop);
+ gl.drawArrays(gl.TRIANGLES,0,3);
+ if(particles){
+  gl.enable(gl.BLEND);
+  bind(particles);
+  if(filament){
+   gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+   gl.drawArrays(gl.TRIANGLE_STRIP,0,state.count*stripSize);
+  }else{
+   gl.blendFunc(gl.ONE,gl.ONE);
+   gl.drawArrays(gl.POINTS,0,state.count);
+  }
+ }
  dirty=false;
 }
 let last=0;
@@ -384,7 +549,7 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 $('export').onclick=()=>{
- const filename=(tremor?'tremor-':'emergence-')+state.seed+'-'+state.time.toFixed(2)+'.png';
+ const filename=study+'-'+state.seed+'-'+state.time.toFixed(2)+'.png';
  try{
   resize(3840/Math.max(innerWidth,innerHeight));draw();
   canvas.toBlob(blob=>{
