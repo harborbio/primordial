@@ -87,6 +87,7 @@ footer .icon,#zoom{border:0;background:none}
  <select id="study" aria-label="Choose study">
   <option value="emergence">Emergence</option><option value="tremor">Tremor</option>
   <option value="horizon">Horizon</option><option value="filament">Filament</option>
+   <option value="cells">Cells</option><option value="traces">Traces</option><option value="folds">Folds</option>
  </select>
 </nav><h1 id="title">Emergence</h1></div>
 <aside id="panel" class="chrome" aria-label="Field controls">
@@ -132,17 +133,20 @@ if(chooser.selectedIndex<0)chooser.selectedIndex=0;
 const study=chooser.value;
 const title=chooser.selectedOptions[0].textContent;
 const tremor=study==='tremor', horizon=study==='horizon', filament=study==='filament';
+const cells=study==='cells', traces=study==='traces', folds=study==='folds';
+const surface=horizon||cells||folds;
 chooser.onchange=()=>location.search='?study='+chooser.value;
 window.onpageshow=()=>{chooser.value=study};
 document.title=title+' — Primordial Lab';
 $('title').textContent=title;
 $('number').textContent='Study 0'+(chooser.selectedIndex+1);
-document.body.classList.toggle('paper',filament);
+document.body.classList.toggle('paper',filament||cells);
 if(horizon||filament)document.querySelector('h2').textContent=horizon?'Surface':'Fiber bundle';
 canvas.setAttribute('aria-label',title+'. Drag to explore and scroll to zoom.');
-if(horizon)document.querySelector('.hint').textContent='Drag to explore / Scroll to zoom';
+if(cells||traces||folds)document.querySelector('h2').textContent=cells?'Membranes':traces?'Branching':'Layers';
+if(surface||traces)document.querySelector('.hint').textContent='Drag to explore / Scroll to zoom';
 const gl=canvas.getContext('webgl2',{alpha:false,antialias:false});
-if(!gl){notice('Enable WebGL 2 to run Emergence.',true);throw Error('WebGL 2 unavailable')}
+if(!gl){notice('Enable WebGL 2 to run Primordial Lab.',true);throw Error('WebGL 2 unavailable')}
 canvas.onwebglcontextlost=e=>{e.preventDefault();notice('Graphics interrupted. Waiting for recovery…',true)};
 canvas.onwebglcontextrestored=()=>location.reload();
 function program(vertex,fragment){
@@ -165,62 +169,221 @@ void main(){
  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
  gl_Position=vec4(p*2.-1.,0,1);
 }`;
-function horizonProgram(){
- return program(screenVertex,`
+// Shared surface coordinates, seeded grain and smoothly interpolated noise.
+const material=`
 uniform vec2 size;
-uniform float phase,seed,yaw,pitch,zoom,pores,relief,glow,drift;
+uniform float seed,phase,yaw,pitch,zoom;
 out vec4 color;
 vec2 hash(vec2 p){
  vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
  q+=dot(q,q.yzx+33.33);
  return fract((q.xx+q.yz)*q.zy);
 }
-vec2 cell(vec2 p){
- vec2 id=floor(p), f=fract(p);
- vec2 nearest=vec2(5.), normal=vec2(0.);
+float noise2(vec2 p){
+ vec2 i=floor(p), f=fract(p);
+ f=f*f*(3.-2.*f);
+ return mix(mix(hash(i).x,hash(i+vec2(1,0)).x,f.x),
+            mix(hash(i+vec2(0,1)).x,hash(i+1.).x,f.x),f.y);
+}
+float textureField(vec2 p){
+ mat2 m=mat2(1.72,1.29,-1.29,1.72);
+ return .55*noise2(p)+.28*noise2(m*p)+.17*noise2(m*m*p);
+}
+vec2 view(){return (gl_FragCoord.xy-.5*size)/(size.y*zoom);}
+vec2 pan(){return vec2(yaw,.32-pitch)*.33;}
+float grain(){return hash(gl_FragCoord.xy).x-.5;}
+`;
+function horizonProgram(){
+ return program(screenVertex,material+`
+uniform float pores,relief,glow,drift;
+// Distances to the closest two pores define the width of the wall.
+// The vector toward the center gives each cavity a shaded inner face.
+vec2 pore(vec2 p,float blur){
+ vec2 id=floor(p), f=fract(p), axis=vec2(0.);
+ float a=8.,b=8.;
  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
-  vec2 b=vec2(i,j);
-  vec2 d=b+.08+.84*hash(id+b)-f;
+  vec2 tile=vec2(i,j), d=tile+.04+.92*hash(id+tile)-f;
   float r=dot(d,d);
-  if(r<nearest.x)normal=d;
-  nearest=vec2(min(nearest.x,r),min(nearest.y,max(nearest.x,r)));
+  if(r<a){b=a;a=r;axis=d;}else b=min(b,r);
  }
- vec2 dist=sqrt(nearest);
- float lip=exp(-5.*(dist.y-dist.x));
- float shade=dot(normal,vec2(-.42,.9));
- return vec2(lip-.62*exp(-6.*nearest.x),shade*(1.-lip));
+ float gap=sqrt(b)-sqrt(a);
+ float wall=exp(-gap/(.075+blur));
+ float shade=dot(axis,vec2(.45,-.88));
+ return vec2((wall-.2)*(.58+shade)+.42*shade-.6*exp(-10.*a),wall);
+}
+float motes(vec2 p,float r){
+ vec2 tile=floor(p), id=hash(tile);
+ vec2 d=fract(p)-(.17+.66*id);
+ return (1.-smoothstep(.0,r*(.15+.85*id.x),length(d)))*id.y*id.y;
 }
 void main(){
- vec2 uv=(gl_FragCoord.xy-.5*size)/size.y;
- vec2 q=mat2(.911,-.412,.412,.911)*uv/zoom;
- float time=phase;
- float r=2.95;
- vec2 radial=vec2(q.x-.24,q.y+r-.13);
- float edge=r-length(radial);
- float arc=atan(radial.x,radial.y)*r;
- float longitude=arc+yaw+.055*drift*sin(time);
- float k=longitude*pores+mod(seed,89.);
- float ridge=.003*sin(k*6.+sin(k*9.))+.0016*sin(k*22.)+.001*sin(k*48.);
- float silhouette=edge+ridge*relief;
- float depth=sqrt(max(0.,edge*(2.*r-edge)))+.012*sin(arc*13.);
- vec2 p=vec2(longitude,depth*.48+pitch-.32)*pores+mod(seed,137.);
- p+=.19*sin(p.yx*1.54)+.08*cos(p*3.2);
- float footprint=length(fwidth(p));
- vec2 rock=cell(p)+.52*cell(p*3.7)*(1.-smoothstep(.09,.39,footprint))
-   +.26*cell(p*11.)*(1.-smoothstep(.03,.18,footprint));
- float grain=hash(gl_FragCoord.xy).x-.5;
- float slope=rock.y;
- float light=clamp(.42+relief*(.36*rock.x+1.25*slope),.015,1.45);
- float sun=.76+.24*cos(2.7*arc-.6+drift*sin(time));
- float rim=glow*exp(-abs(silhouette)*57.);
- float falloff=exp(-max(0.,edge)*4.9);
- vec3 ember=vec3(1.,.77,.54);
- vec3 sky=vec3(.045,.036,.031)+ember*(.16*rim+.034*exp(-abs(edge)*7.))*sun;
- vec3 surface=vec3(.062,.046,.041)+
-  mix(vec3(.66,.57,.49),ember,falloff)*sun*(light*falloff+.69*rim*(.29+light));
- float aa=1.25/(size.y*zoom);
- color=vec4(mix(sky,surface,smoothstep(-aa,aa,silhouette))+grain*.037,1.);
+ vec2 q=mat2(.911,-.412,.412,.911)*view();
+ float arc=q.x-.16;
+ float edge=.095-q.y-arc*arc*.177;
+ vec2 p=vec2(q.x,edge*(1.17+.44*exp(-6.*abs(edge))))+pan();
+ p.x+=.022*drift*sin(phase);
+ p=p*pores*.9+mod(seed,173.);
+ float coarse=textureField(p*.37);
+ float fine=textureField(p*2.2);
+ float lip=edge+relief*(.022*(coarse-.5)+.009*(fine-.5)+.002*(noise2(p*13.)-.5));
+ float width=1./(size.y*zoom);
+ float sun=.79+.21*cos(3.6*arc+1.25+drift*.48*sin(phase));
+ float haze=exp(-abs(lip)*29.);
+ vec3 tint=vec3(1.,.791,.60);
+ vec3 sky=vec3(.061,.047,.037)+tint*glow*sun*(.16*haze+.018*exp(-abs(lip)*6.));
+ if(lip<.025){
+  vec2 dust=vec2(q.x,edge)+pan()*.15;
+  dust+=drift*.012*vec2(sin(phase+q.x*6.),cos(phase*2.+q.x*5.));
+  float flecks=motes(dust*76.,.28)+motes(dust*158.,.21)+.55*motes(dust*33.,.26);
+  sky+=tint*sun*glow*flecks*(1.3*exp(-abs(lip)*44.)+.07);
+ }
+ vec3 result=sky;
+ if(lip>-width){
+  float depth=max(0.,lip);
+  float blur=smoothstep(.14,.55,depth);
+  p+=.44*vec2(coarse,fine)+.13*vec2(noise2(p*3.),noise2(p*3.+8.));
+  vec2 a=pore(p,.17*blur);
+  vec2 b=pore(p*3.42,.21*blur);
+  vec2 c=pore(p*9.7,.24*blur);
+  float detail=.36*a.x+.46*b.x+.25*c.x+.39*(fine-.5);
+  float shade=max(.035,.39+relief*(detail*(1.-.82*blur)+.4*(coarse-.5)));
+  float grazing=exp(-depth*4.35);
+  float rim=exp(-depth*89.)*(.52+.6*fine);
+  vec3 surface=vec3(.084,.071,.060)+tint*sun*(grazing*shade*1.53+.82*glow*rim);
+  result=mix(sky,surface,smoothstep(-width,width,lip));
+ }
+ color=vec4(result+grain()*.029,1.);
 }`);
+}
+function cellsProgram(){
+ return program(screenVertex,material+`
+uniform float density,membrane,stain,flow;
+void main(){
+ vec2 p=(view()-pan())*density+mod(seed,131.);
+ p+=.26*vec2(sin(p.y*1.6+phase),cos(p.x+phase))*flow;
+ p+=.25*vec2(textureField(p),textureField(p+7.));
+ float paper=textureField(p*2.1);
+ float mark=0., openSpace=1.;
+ // Large clearings shield their interiors from later, smaller rings.
+ for(int k=0;k<6;k++){
+  vec2 id=floor(p),f=fract(p);
+  float d=8.,rad=.1;
+  for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+   vec2 tile=vec2(i,j),v=hash(tile+id);
+   vec2 diff=tile+.26+.48*v-f;
+   float radius=.075+.32*pow(hash(id+tile+13.).x,1.4);
+   float r=length(diff)-radius;
+   if(r<d){d=r;rad=radius;}
+  }
+  float w=membrane*(.004+.002*float(k))+.44*min(.12,length(fwidth(p)));
+  float ring=exp(-abs(d)/w)+.37*exp(-abs(d+.09*rad)/w);
+  mark+=openSpace*(.66*ring+.12*exp(-abs(d)*21.)+.035);
+  openSpace*=smoothstep(-.02,.074,d);
+  p=mat2(1.57,1.13,-1.13,1.57)*p+3.4;
+ }
+ vec3 base=vec3(.971,.931,.85)-(.5-paper)*.105;
+ vec3 ink=vec3(.71,.70,.67);
+ color=vec4(base-ink*stain*mark*(.46+.35*paper)+grain()*.06,1.);
+}`);
+}
+function foldsProgram(){
+ return program(screenVertex,material+`
+uniform float layers,fold,transmission,sway;
+void main(){
+ vec2 p=view()-pan();
+ float s=mod(seed,123.);
+ float crease=p.y+.34*p.x+.046*sin(6.*p.x+.1*s);
+ float x=p.x;
+ float vein=textureField(34.*p);
+ vec3 col=vec3(.108,.009,.019);
+ for(int i=0;i<14;i++){
+  if(float(i)>=layers)break;
+  float k=float(i),t=s+.73*k;
+  float dir=mod(k,2.)<1.?1.:-1.;
+  float offset=.034*k+.035+.17*sin(3.4*x+t+.21*sway*sin(phase+t));
+  float dist=dir*crease-offset*fold*(.55+abs(x));
+  float f=textureField(vec2(7.*x+t,dist*17.-.24*sway*cos(phase+t)));
+  dist+=.064*fold*(f-.5);
+  float lip=exp(-abs(dist)*235.);
+  float sheet=smoothstep(-.001,.001,dist)*exp(-abs(dist)*8.);
+  float fibers=pow(1.-abs(vein-.5)*1.95,14.);
+  vec3 dye=mix(vec3(.55,.064,.025),vec3(1.,.47,.40),smoothstep(-.56,.69,x+.32*crease));
+  col=col*(1.-.21*sheet)+transmission*dye*(.38*lip+sheet*(.13+.32*f+.074*fibers));
+ }
+ col+=vec3(.46,.106,.038)*exp(-abs(crease)*63.)*(.2+vein);
+ color=vec4(1.-exp(-col*1.65)+grain()*.036,1.);
+}`);
+}
+// Trace a branching skeleton once per seed. The shader applies the same
+// displacement at shared nodes so the forks stay connected as they move.
+function traceGeometry(seed){
+ let n=seed|0;
+ function random(){
+  n=(Math.imul(1664525,n)+1013904223)>>>0;
+  return n/4294967296;
+ }
+ const points=[];
+ function grow(x,y,angle,length,level,age){
+  const steps=Math.max(5,Math.ceil(length*145));
+  const step=length/steps;
+  let heading=angle;
+  for(let i=0;i<steps;i++){
+   heading+=.14*(angle-heading)+(random()-.5)*.76;
+   const X=x+Math.cos(heading)*step,Y=y+Math.sin(heading)*step;
+   const strength=(.55+.45*random())*(1.-.6*i/steps);
+   points.push(x,y,level,age,strength,X,Y,level,age+step,strength);
+   x=X;y=Y;age+=step;
+   if(level<5 && points.length<1800000 && i>0 && random()<Math.min(.46,13/steps)){
+    const side=random()<.5?-1:1;
+    grow(x,y,heading+side*(.34+.84*random()),length*(.18+.235*random()),level+1,age);
+   }
+  }
+ }
+ grow(-.37,-.64,1.32,1.56,0,0);
+ return new Float32Array(points);
+}
+function tracesProgram(){
+ return program(`
+layout(location=0) in vec2 point;
+layout(location=1) in vec3 branch;
+uniform vec2 size;
+uniform float zoom,yaw,pitch,phase,sway;
+out vec3 info;
+void main(){
+ vec2 p=point;
+ p.x+=.048*sin(8.*p.y)+sway*.014*sin(phase+7.*p.y+4.*p.x);
+ p.y+=sway*.011*cos(phase+9.*p.x);
+ p+=vec2(yaw,.32-pitch)*.33;
+ p.x+=.17*max(0.,1.-size.x/size.y);
+ gl_Position=vec4(p*2.*zoom*vec2(size.y/size.x,1.),0,1);
+ info=branch;
+}`,`
+in vec3 info;
+uniform float depthLimit,ink,phase,pulse;
+out vec4 color;
+void main(){
+ float light=pow(.5+.5*cos(9.*info.y-3.*phase),9.);
+ float a=(.25+light*pulse)*ink*info.z*exp(-.32*info.x)*clamp(depthLimit+1.-info.x,0.,1.);
+ color=vec4(vec3(.95,.88,.72)*a,1.);
+}`);
+}
+let traceSeed=-1, traceCount=0;
+const traceBuffer=traces?gl.createBuffer():null;
+function drawBranches(){
+ gl.bindBuffer(gl.ARRAY_BUFFER,traceBuffer);
+ if(traceSeed!==state.seed){
+  const data=traceGeometry(state.seed);
+  traceSeed=state.seed;traceCount=data.length/5;
+  gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+ }
+ gl.enableVertexAttribArray(0);
+ gl.enableVertexAttribArray(1);
+ gl.vertexAttribPointer(0,2,gl.FLOAT,false,20,0);
+ gl.vertexAttribPointer(1,3,gl.FLOAT,false,20,8);
+ gl.blendFunc(gl.ONE,gl.ONE);
+ gl.drawArrays(gl.LINES,0,traceCount);
+ gl.disableVertexAttribArray(0);
+ gl.disableVertexAttribArray(1);
 }
 // Filament — each ribbon is a strip of 192 segments. Collapsed end
 // vertices separate adjacent strips in a single draw call.
@@ -279,7 +442,13 @@ in float side,opacity;
 out vec4 color;
 void main(){color=vec4(ink,opacity*(1.-abs(side)));}`);
 }
-const backdrop=horizon?horizonProgram():program(screenVertex,`
+const backdrop=cells?cellsProgram():folds?foldsProgram():traces?program(screenVertex,material+`
+void main(){
+ vec2 p=view();
+ float fiber=textureField(p*54.);
+ float shade=textureField(p*3.)+.45*fiber+.3*grain();
+ color=vec4(vec3(.014,.123,.289)+vec3(.048,.128,.211)*shade,1.);
+}`):horizon?horizonProgram():program(screenVertex,`
 uniform bool paper;
 uniform vec2 size;
 out vec4 color;
@@ -292,7 +461,7 @@ void main(){
 }`);
 // Each vertex ID is a persistent grain. A folded sheet and its loose halo
 // share the same displacement, so the cloud stays coherent during orbit.
-const particles=horizon?null:filament?filamentProgram():program(`
+const particles=surface?null:traces?tracesProgram():filament?filamentProgram():program(`
 uniform float vibration,slip,landform;
 uniform bool anchored;
 uniform float seed,phase,cohesion,turbulence,scale,focus,yaw,pitch,zoom,pixel;
@@ -399,7 +568,19 @@ const initial={...home,seed:2841,time:0,cohesion:.86,turbulence:1.1,scale:1.12,f
 const impact={...initial,vibration:.82,slip:.86,cohesion:.94,turbulence:1.22};
 const rim={...home,seed:831,time:0,pores:17,relief:.85,glow:.93,drift:.55};
 const fiber={...home,seed:53,time:0,count:760,tension:.85,spread:1.1,focus:.1,breath:.85};
-const presets=horizon?[
+const cellView={...home,seed:35,time:0,density:2.15,membrane:1,stain:.87,flow:.36};
+const traceView={...home,seed:435,time:0,depthLimit:5,ink:1.6,pulse:.58,sway:.7};
+const foldView={...home,seed:43,time:0,layers:12,fold:1,transmission:1,sway:.9};
+const presets=cells?[
+ ['Marrow',cellView],['Lace',{...cellView,density:7.4,seed:18,stain:1.2}],
+ ["Section",{...cellView,density:1.15,seed:89,membrane:1.6}]
+]:traces?[
+ ['Cyanotype',traceView],['Delta',{...traceView,seed:91,zoom:1.35,ink:1.7}],
+ ['Sap',{...traceView,seed:318,depthLimit:3.5,pulse:1.8}]
+]:folds?[
+ ['Vermilion',foldView],['Garnet',{...foldView,seed:88,transmission:.68,layers:9}],
+ ['Petal',{...foldView,seed:19,transmission:1.35,fold:1.46}]
+]:horizon?[
  ['Penumbra',rim],
  ['Porous',{...rim,seed:719,zoom:2.2,pores:11,relief:1.25,glow:.55}],
  ['Eclipse',{...rim,seed:747,glow:1.65,relief:.27,pores:24,zoom:.8}],
@@ -435,7 +616,16 @@ try{
 const select=$('presets');
 presets.forEach(([name],i)=>select.add(new Option(name,i)));
 let state, playing=!matchMedia('(prefers-reduced-motion: reduce)').matches,dirty=true;
-const sliders=horizon?[
+const sliders=cells?[
+ ['density','Density',1,10,.1],['membrane','Wall thickness',.1,2,.01],
+ ['stain','Stain',0,1.6,.01],['flow','Flow',0,1,.01]
+]:traces?[
+ ['depthLimit','Branch depth',0,5,.1],['ink','Exposure',.1,3,.01],
+ ['pulse','Pulse',0,2,.01],['sway','Sway',0,2,.01]
+]:folds?[
+ ['layers','Layers',1,14,1],['fold','Fold depth',.2,2,.01],
+ ['transmission','Transmission',.2,2,.01],['sway','Sway',0,2,.01]
+]:horizon?[
  ['pores','Pore frequency',5,45,1],['relief','Relief',0,1.6,.01],
  ['glow','Rim light',0,2,.01],['drift','Drift',0,1.5,.01]
 ]:filament?[
@@ -564,7 +754,8 @@ function draw(){
  if(particles){
   gl.enable(gl.BLEND);
   bind(particles);
-  if(filament){
+  if(traces)drawBranches();
+  else if(filament){
    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
    gl.drawArrays(gl.TRIANGLE_STRIP,0,state.count*stripSize);
   }else{

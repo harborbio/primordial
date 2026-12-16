@@ -1,6 +1,18 @@
 # Primordial Lab
 
-Choose a study from the menu above the title. Each study has four starting presets and its own saved views.
+Choose a study from the menu above the title. Each study has its own presets and saved views.
+
+[Study 07 — Folds](https://harborbio.github.io/primordial/?study=folds)
+
+Thin red membranes overlap along a crease. Try **Petal** and lower Layers to follow one edge through the stack.
+
+[Study 06 — Traces](https://harborbio.github.io/primordial/?study=traces)
+
+A seeded branching drawing on a blue ground. Raise Branch depth to reveal smaller forks, or turn Pulse and Sway down to zero to examine the still drawing.
+
+[Study 05 — Cells](https://harborbio.github.io/primordial/?study=cells)
+
+Nested rings form a translucent section. **Section** opens up larger spaces and **Lace** brings the fine walls forward.
 
 [Study 04 — Filament](https://harborbio.github.io/primordial/?study=filament)
 
@@ -8,7 +20,7 @@ Follow a strand through the bundle. Start with **Crossing** and move Focus depth
 
 [Study 03 — Horizon](https://harborbio.github.io/primordial/?study=horizon)
 
-Drag along the illuminated edge and zoom into the surface. Try **Porous** for larger cavities. Turn Relief down to zero to compare the smooth silhouette, keeping the same film grain. Drift controls the slow movement of the surface and light.
+Follow the dust above the illuminated edge and zoom into the shaded cavities below it. Try **Porous** for larger cavities. Turn Relief down to zero to compare the smooth silhouette, keeping the same film grain. Drift controls the slow movement of the surface and light.
 
 [Study 02 — Tremor](https://harborbio.github.io/primordial/?study=tremor)
 
